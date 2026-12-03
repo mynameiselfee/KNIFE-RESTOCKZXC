@@ -96,7 +96,7 @@ from datetime import datetime, timedelta, timezone
 SITE = (os.getenv("SHOP_URL", "").strip() or "https://knifemfg.co").rstrip("/")
 SHAPES = ["KH1", "KL2", "KL1", "KB1"]
 
-VERSION = "7.7 (17 Nov 2026)"
+VERSION = "7.8 (3 Dec 2026)"
 
 PREFER_IPV4 = os.getenv("PREFER_IPV4", "1").strip() != "0"
 _GETADDRINFO = socket.getaddrinfo
@@ -2819,7 +2819,13 @@ BARK_SERVER = os.getenv("BARK_SERVER", "https://api.day.app").rstrip("/")
 BARK_SOUND = (os.getenv("BARK_SOUND", "alarm").strip() or "alarm").removesuffix(".caf")
 BARK_LOOP = os.getenv("BARK_LOOP", "1").strip() != "0"
 BARK_EVERY = 60                    # seconds between Bark alerts (one alert loops its sound for 30 s, then a pause)
-ALARM_RINGS = max(1, int(float(os.getenv("ALARM_RINGS", "4"))))                # at most this many alerts per drop
+ALARM_RINGS = 1                     # one Bark alert per drop, never a repeat
+ONE_RING_MINUTES = 90               # after any Bark ring, no other ring for this long (one ring per drop night)
+RING = {"t": 0.0}                   # when Bark last rang for real (tests don't count)
+
+
+def rang_recently():
+    return time.time() - RING["t"] < ONE_RING_MINUTES * 60
 ALARM_AWAKE_MINUTES = max(1.0, float(os.getenv("ALARM_AWAKE_MINUTES", "30")))  # quiet this long after you were active
 ALARM_ASYNC = True                 # the alarm runs on its own thread so the stock checks never wait for it
 ALARM = {"acked": False, "running": False, "headline": "", "buy": "", "ids": [], "token": "", "token_t": 0.0}
@@ -3029,8 +3035,9 @@ def ring_alarm(items, test=False):
         if ALARM["running"]:
             ALARM["ids"] = list(dict.fromkeys(ALARM["ids"] + [it["id"] for it in items]))
             return
-        if user_awake():
-            return
+        if user_awake() or rang_recently():
+            return                   # one Bark ring per drop: it already rang
+        RING["t"] = time.time()
     elif ALARM["running"]:
         return
     if ALARM_ASYNC:
@@ -4230,9 +4237,9 @@ def wake_ring(title, body, url=None):
     Tapping it marks you awake (so the stock alarm stays quiet) and opens the shop."""
     if not (BARK_KEY and alarm_active()) or user_awake() or ALARM.get("running"):
         return False
-    if time.time() - WAKE["t"] < 20 * 60:
-        return False
-    WAKE["t"] = time.time()
+    if rang_recently():
+        return False                 # one Bark ring per drop: it already rang
+    WAKE["t"] = RING["t"] = time.time()
     token = secrets.token_urlsafe(12)
     ALARM.update(acked=False, token=token, token_t=time.time(), buy=url or SITE)
     link = awake_link(token) or url or SITE

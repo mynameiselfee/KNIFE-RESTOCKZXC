@@ -345,6 +345,19 @@ class RadarTests(unittest.TestCase):
         self.assertEqual(pushes[0][0], "Knife Mfg Co: PASSWORD")
         self.assertIn("knives13", pushes[0][1])
 
+    def test_bark_rings_only_once_per_drop_night(self):
+        r = self.r
+        r.ALARM_ASYNC = False
+        r.BARK_KEY = "k"
+        pushes = []
+        r.bark_push = lambda title, body, url="": pushes.append(title) or "success"
+        r.META["alarm"] = {"on": True, "hours": ""}
+        self.assertTrue(r.wake_ring("Knife Mfg Co: SHOP OPEN", "x"))
+        item = {"id": "10", "shape": "KH1", "product": "Deck", "handle": "deck", "cart_url": "u"}
+        r.ring_alarm([item])                                     # stock right after: no second ring
+        self.assertFalse(r.wake_ring("Knife Mfg Co: PASSWORD", "x"))
+        self.assertEqual(pushes, ["Knife Mfg Co: SHOP OPEN"])
+
     def test_gzip_responses_are_read(self):
         class Resp:
             headers = {"Content-Encoding": "gzip"}
@@ -2234,7 +2247,7 @@ class RadarTests(unittest.TestCase):
     # ---- the calmer alarm ----
     def test_the_alarm_defaults(self):
         fresh = load()
-        self.assertEqual((fresh.ALARM_RINGS, fresh.BARK_EVERY, fresh.ALARM_AWAKE_MINUTES), (4, 60, 30.0))
+        self.assertEqual((fresh.ALARM_RINGS, fresh.BARK_EVERY, fresh.ALARM_AWAKE_MINUTES), (1, 60, 30.0))
 
     def test_it_rings_once_a_minute_and_at_most_four_times(self):
         self.alarm_setup()
