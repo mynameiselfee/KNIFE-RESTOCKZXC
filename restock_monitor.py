@@ -29,7 +29,8 @@ Railway variables (only the first two are required)
     SHOP_PASSWORD         a shop password that never expires (optional, see /password)
     PASSWORD_TTL_HOURS    forget a /password after this long (default 24, 0 = never)
   Alarm
-    BARK_KEY              the Bark app's key: the loud alarm that breaks through Silent (see /alarm)
+    BARK_KEY              the Bark app's key: the loud alarm that breaks through Silent (see /alarm).
+                          Several phones: put each phone's key, separated by commas
     ALARM_AWAKE_MINUTES   no alarm for this long after you last used the bot or the radar (default 30)
     ALARM_RINGS           at most this many loud alerts per drop, one a minute (default 4, 1 = just one)
     BARK_SOUND            the alert's sound, by its name in the Bark app's sound list (default alarm)
@@ -96,7 +97,7 @@ from datetime import datetime, timedelta, timezone
 SITE = (os.getenv("SHOP_URL", "").strip() or "https://knifemfg.co").rstrip("/")
 SHAPES = ["KH1", "KL2", "KL1", "KB1"]
 
-VERSION = "7.8 (3 Dec 2026)"
+VERSION = "7.9 (3 Dec 2026)"
 
 PREFER_IPV4 = os.getenv("PREFER_IPV4", "1").strip() != "0"
 _GETADDRINFO = socket.getaddrinfo
@@ -2890,7 +2891,25 @@ def bark_push(title, body, url=""):
     for 30 seconds. Tapping it opens `url`. Returns Bark's answer as one short line, e.g. 'success'."""
     if not BARK_KEY:
         return ""
-    payload = {"device_key": BARK_KEY, "title": title[:100], "body": body[:300], "level": "critical",
+    keys = [k.strip() for k in re.split(r"[,\s]+", BARK_KEY) if k.strip()]
+    if len(keys) == 1:
+        return bark_push_one(keys[0], title, body, url)
+    replies = []
+    for key in keys:                         # one key per phone: every phone rings
+        try:
+            replies.append(bark_push_one(key, title, body, url))
+        except Exception as e:
+            replies.append(f"{type(e).__name__}: {e}")
+    good = [r for r in replies if r == "success"]
+    if good and len(good) < len(replies):
+        log(f"Bark: {len(good)} of {len(replies)} phones rang; problem: {[r for r in replies if r != 'success'][0]}")
+    if good:
+        return "success"
+    return replies[0] if replies else ""
+
+
+def bark_push_one(key, title, body, url=""):
+    payload = {"device_key": key, "title": title[:100], "body": body[:300], "level": "critical",
                "volume": 10, "sound": BARK_SOUND, "group": "knife-radar"}
     if BARK_LOOP:
         payload["call"] = "1"

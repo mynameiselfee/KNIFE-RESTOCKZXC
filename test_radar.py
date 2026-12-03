@@ -358,6 +358,17 @@ class RadarTests(unittest.TestCase):
         self.assertFalse(r.wake_ring("Knife Mfg Co: PASSWORD", "x"))
         self.assertEqual(pushes, ["Knife Mfg Co: SHOP OPEN"])
 
+    def test_every_phone_in_bark_key_rings(self):
+        r = self.r
+        r.BARK_KEY = "keyA, keyB"
+        sent = []
+        def one(key, title, body, url=""):
+            sent.append(key)
+            return "success" if key == "keyB" else "error 400: device not found"
+        r.bark_push_one = one
+        self.assertEqual(r.bark_push("T", "B"), "success")        # one phone working is enough
+        self.assertEqual(sent, ["keyA", "keyB"])
+
     def test_gzip_responses_are_read(self):
         class Resp:
             headers = {"Content-Encoding": "gzip"}
