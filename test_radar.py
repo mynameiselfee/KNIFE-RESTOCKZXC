@@ -369,6 +369,79 @@ class RadarTests(unittest.TestCase):
         self.assertEqual(r.bark_push("T", "B"), "success")        # one phone working is enough
         self.assertEqual(sent, ["keyA", "keyB"])
 
+    def _quiz_setup(self, result, accept=None):
+        r = self.r
+        r.ANSWER_ASYNC = False
+        r.ANTHROPIC_API_KEY = "sk-test"
+        asked = []
+        r.ask_claude = lambda page, extra="": asked.append(page) or result
+        tried = []
+        def unlock(quiet=False):
+            tried.append(r.shop_password())
+            return accept is not None and r.shop_password() == accept
+        r.try_unlock = unlock
+        return asked, tried
+
+    def test_a_question_on_the_page_is_answered_and_tried(self):
+        r = self.r
+        asked, tried = self._quiz_setup({"question": "What city is Knife Mfg from?", "answers": ["Chicago"],
+                                          "sure": True, "note": ""}, accept="chicago")
+        r.note_locked("Answer this to get in: What city is Knife Mfg from?")
+        self.assertEqual(len(asked), 1)
+        self.assertEqual(tried, ["Chicago", "chicago"])
+        msg = [p for m, p in self.sent if "Question on the shop page" in p.get("text", "")][0]["text"]
+        self.assertIn("<code>chicago</code>", msg)
+        self.assertIn("It works", msg)
+        r.note_locked("Answer this to get in: What city is Knife Mfg from?")   # same page: Claude not asked again
+        self.assertEqual(len(asked), 1)
+
+    def test_a_question_the_shop_rejects_still_sends_you_the_answer(self):
+        r = self.r
+        asked, tried = self._quiz_setup({"question": "2 + 2?", "answers": ["4", "four"], "sure": True,
+                                          "note": "type it in the box"})
+        r.note_locked("Quick question: 2 + 2?")
+        self.assertEqual(tried, ["4", "four", "Four"])
+        msg = [p for m, p in self.sent if "Question on the shop page" in p.get("text", "")][0]["text"]
+        self.assertIn("<code>4</code>", msg)
+        self.assertIn("didn't take it", msg)
+        self.assertEqual(r.shop_password(), "")
+
+    def test_no_key_or_no_question_means_claude_is_not_asked(self):
+        r = self.r
+        asked, tried = self._quiz_setup({"question": None, "answers": [], "sure": False, "note": ""})
+        r.note_locked("Enter password")                        # nothing that looks like a question
+        self.assertEqual(asked, [])
+        r.ANTHROPIC_API_KEY = ""
+        r.note_locked("What is our city?")
+        self.assertEqual(asked, [])
+
+    def test_claude_is_asked_at_most_12_times_an_hour(self):
+        r = self.r
+        asked, tried = self._quiz_setup({"question": None, "answers": [], "sure": False, "note": ""})
+        for i in range(20):
+            r.maybe_answer_question(f"What is {i}?")
+        self.assertEqual(len(asked), 12)
+
+    def test_claudes_reply_is_read_from_its_json(self):
+        r = self.r
+        r.ANTHROPIC_API_KEY = "sk-test"
+        class Reply:
+            def read(self):
+                return json.dumps({"content": [{"type": "text", "text":
+                    'Sure: {"question": "Which city?", "answers": ["Chicago", "chicago"], "sure": true, "note": "HQ"}'}]}).encode()
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+        seen = {}
+        real = urllib.request.urlopen
+        urllib.request.urlopen = lambda req, timeout=0: (seen.update(h=dict(req.headers), b=json.loads(req.data)) or Reply())
+        try:
+            out = r.ask_claude("Which city?")
+        finally:
+            urllib.request.urlopen = real
+        self.assertEqual(out, {"question": "Which city?", "answers": ["Chicago", "chicago"], "sure": True, "note": "HQ"})
+        self.assertEqual(seen["h"].get("X-api-key"), "sk-test")
+        self.assertEqual(seen["b"]["model"], r.ANSWER_MODEL)
+
     def test_gzip_responses_are_read(self):
         class Resp:
             headers = {"Content-Encoding": "gzip"}

@@ -28,6 +28,9 @@ Railway variables (only the first two are required)
     USD_TO_SGD            a fixed exchange rate instead of the live one (optional)
     SHOP_PASSWORD         a shop password that never expires (optional, see /password)
     PASSWORD_TTL_HOURS    forget a /password after this long (default 24, 0 = never)
+    ANTHROPIC_API_KEY     lets the radar answer the "easy question" on a password page and try the
+                          answer as the password (Claude API, about US$0.01 a question; optional)
+    ANSWER_MODEL          the Claude model that answers (default claude-haiku-5-5)
   Alarm
     BARK_KEY              the Bark app's key: the loud alarm that breaks through Silent (see /alarm).
                           Several phones: put each phone's key, separated by commas
@@ -97,7 +100,7 @@ from datetime import datetime, timedelta, timezone
 SITE = (os.getenv("SHOP_URL", "").strip() or "https://knifemfg.co").rstrip("/")
 SHAPES = ["KH1", "KL2", "KL1", "KB1"]
 
-VERSION = "7.9.1 (17 Dec 2026)"
+VERSION = "8.0 (18 Dec 2026)"
 
 PREFER_IPV4 = os.getenv("PREFER_IPV4", "1").strip() != "0"
 _GETADDRINFO = socket.getaddrinfo
@@ -4522,12 +4525,156 @@ def page_password_candidates(raw):
 
 
 def lock_text(raw):
-    """The readable password-page message; also remembers any password written on it."""
+    """The readable password-page message; also remembers any password written on it,
+    and the page's hidden words (labels, placeholders, captions) for the question answerer."""
     try:
         GATE["cands"] = page_password_candidates(raw)
     except Exception:
         GATE["cands"] = []
+    try:
+        doc = raw.decode("utf-8", "ignore") if isinstance(raw, bytes) else str(raw or "")
+        bits = re.findall(r'(?is)\b(?:placeholder|aria-label|alt|title|content|value|data-question)\s*=\s*"([^"]{3,300})"', doc)
+        bits += re.findall(r'(?is)<label[^>]*>(.*?)</label>', doc)
+        clean = []
+        for b in bits:
+            b = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", b))).strip()
+            if b and b not in clean and not b.startswith(("http", "/", "#", "width=")):
+                clean.append(b)
+        GATE["extra"] = " · ".join(clean)[:1500]
+    except Exception:
+        GATE["extra"] = ""
     return page_text(raw)
+
+
+# ---------- the "easy question" on the password page ----------
+ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "").strip()
+ANSWER_MODEL = os.getenv("ANSWER_MODEL", "claude-haiku-5-5").strip() or "claude-haiku-5-5"
+QUIZ = {"seen": [], "calls": []}          # page texts already sent to Claude, and when Claude was asked
+ANSWER_ASYNC = True
+
+QUESTION_HINTS = re.compile(
+    r"\?|\b(question|answer|riddle|quiz|trivia|guess|solve|name the|what|who|which|where|when|how many|how much)\b",
+    re.I)
+
+
+def ask_claude(page, extra=""):
+    """Asks Claude whether the password page shows a question, and for its answer.
+    Returns {"question": str|None, "answers": [..], "sure": bool, "note": str}."""
+    prompt = (
+        "This is the text of a locked shop's password page (Knife Mfg. Co., a fingerboard brand in Chicago, USA). "
+        "The shop said customers must answer a very easy question to get the password; the answer may itself "
+        "be the password.\n\n"
+        f"VISIBLE TEXT:\n{page[:3000]}\n\nHIDDEN TEXT (labels, placeholders, captions):\n{extra[:1500]}\n\n"
+        "If there is a question or riddle meant to be answered, answer it. Reply with JSON only, no other text:\n"
+        '{"question": "<the question, or null if there is none>", '
+        '"answers": ["<best answer, short, as a person would type it>", "<up to 3 other likely spellings/forms>"], '
+        '"sure": true or false, "note": "<5-10 words: why, or what a human must do>"}\n'
+        "Keep answers to the bare word(s) or number, no punctuation. If you can't know the answer, give an empty list."
+    )
+    body = json.dumps({
+        "model": ANSWER_MODEL,
+        "max_tokens": 300,
+        "messages": [{"role": "user", "content": prompt}],
+    }).encode("utf-8")
+    request = urllib.request.Request(
+        "https://api.anthropic.com/v1/messages", data=body, method="POST",
+        headers={"x-api-key": ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01",
+                 "content-type": "application/json"})
+    with urllib.request.urlopen(request, timeout=25) as response:
+        reply = json.loads(response.read().decode("utf-8", "ignore"))
+    text = "".join(part.get("text", "") for part in reply.get("content", []) if part.get("type") == "text")
+    match = re.search(r"\{.*\}", text, re.S)
+    data = json.loads(match.group(0)) if match else {}
+    answers = [str(a).strip() for a in (data.get("answers") or []) if str(a).strip()][:4]
+    question = data.get("question")
+    question = str(question).strip() if question and str(question).strip().lower() not in ("null", "none") else None
+    return {"question": question, "answers": answers, "sure": bool(data.get("sure")), "note": str(data.get("note") or "")[:120]}
+
+
+def answer_variants(answers):
+    """The answers as given, then lower case, Title case and without spaces: at most 4 tries."""
+    out = []
+    for a in answers:
+        for v in (a, a.lower(), a.title(), a.replace(" ", ""), a.replace(" ", "").lower()):
+            v = v.strip()
+            if v and v not in out and v not in PAGE_PW["tried"]:
+                out.append(v)
+    return out[:4]
+
+
+def maybe_answer_question(text):
+    """When the password page shows a question: Claude answers it, the radar tries the answer as the
+    password (a few spellings, each once), and you get the question and answer as tap-to-copy."""
+    if not ANTHROPIC_API_KEY or not text or PW.get("using"):
+        return False
+    extra = GATE.get("extra", "")
+    if not (QUESTION_HINTS.search(text) or QUESTION_HINTS.search(extra)):
+        return False
+    key = text[:500]
+    if key in QUIZ["seen"]:
+        return False
+    now = time.time()
+    QUIZ["calls"] = [t for t in QUIZ["calls"] if now - t < 3600]
+    if len(QUIZ["calls"]) >= 12:
+        return False                          # a hard cap: never more than 12 questions an hour
+    QUIZ["seen"].append(key)
+    QUIZ["calls"].append(now)
+    if ANSWER_ASYNC:
+        threading.Thread(target=answer_question, args=(text, extra), daemon=True).start()
+    else:
+        answer_question(text, extra)
+    return True
+
+
+def answer_question(text, extra=""):
+    started = time.time()
+    try:
+        result = ask_claude(text, extra)
+    except Exception as e:
+        log(f"Couldn't ask Claude about the password page: {str(e)[:120]}")
+        if "401" in str(e) or "403" in str(e):
+            send_text("🤖 <h>The question answerer can't log in</h>\n" + LINE +
+                      "\nCheck <b>ANTHROPIC_API_KEY</b> in Railway, and that the Claude Console account has credit.")
+        elif "400" in str(e) and "credit" in str(e).lower():
+            send_text("🤖 <h>The question answerer is out of credit</h>\n" + LINE +
+                      "\nTop up at platform.claude.com, Billing.")
+        return
+    if not result["question"]:
+        log("Password page checked by Claude: no question on it.")
+        return
+    start_drop(60)
+    log(f"Question on the password page answered in {time.time() - started:.1f}s ({len(result['answers'])} answer(s)).")
+    worked = None
+    tries = answer_variants(result["answers"]) if not PW.get("using") else []
+    for word in tries:
+        PAGE_PW["tried"].append(word)
+        META["shop_password"] = word
+        META["shop_password_t"] = time.time()
+        PW.update(bad=None, last_try=0.0)
+        if try_unlock(quiet=True):
+            worked = word
+            break
+    if worked:
+        save_meta()
+    elif tries:
+        META["shop_password"] = ""
+        save_meta()
+    best = worked or (result["answers"][0] if result["answers"] else "")
+    lines = ["❓ <h>Question on the shop page</h>", LINE, f"<i>{esc(result['question'])}</i>"]
+    if best:
+        lines.append(f"💡 <code>{esc(best)}</code>  ← tap to copy")
+        others = [a for a in result["answers"] if a != best][:2]
+        if others and not worked:
+            lines.append("or: " + "  ".join(f"<code>{esc(a)}</code>" for a in others))
+    else:
+        lines.append("🤔 I don't know this one" + (f": {esc(result['note'])}" if result["note"] else "."))
+    if worked:
+        lines.append("✅ It works: I'm inside and watching stock. Open the shop and paste it.")
+    elif tries:
+        lines.append("❌ The shop didn't take it from here. Answer it yourself on the shop page"
+                     + (f" ({esc(result['note'])})" if result["note"] else "") + ".")
+    send_text("\n".join(lines), {"inline_keyboard": [[{"text": btn("🛒 Open shop"), "url": SITE}]]})
+    wake_ring("Knife Mfg Co: QUESTION", (f"Answer: {best}. " if best else "") + result["question"][:120])
 
 
 def use_page_password(text):
@@ -4589,6 +4736,10 @@ def note_locked(text=""):
         note_drop_time(text)
     except Exception as e:
         log(f"Reading the drop time failed: {e}")
+    try:
+        maybe_answer_question(text)
+    except Exception as e:
+        log(f"Answering the page's question failed: {e}")
     if SHOP_LOCKED:
         if text and text != LOCK_TEXT["last"]:
             LOCK_TEXT["last"] = text
@@ -5219,6 +5370,7 @@ def main():
     log(f"Version {VERSION}")
     log(f"Check interval: {CHECK_INTERVAL:g}s calm, {DROP_INTERVAL:g}s in drop mode")
     log(f"Memory file: {STATE_FILE}" + ("" if MEMORY_OK else "  (NOT saved between deploys)"))
+    log("Question answerer: " + (f"on ({ANSWER_MODEL})" if ANTHROPIC_API_KEY else "off (no ANTHROPIC_API_KEY)"))
     if not MEMORY_OK:
         log("Add a Railway Volume mounted at /data so the radar remembers what it has seen.")
 
