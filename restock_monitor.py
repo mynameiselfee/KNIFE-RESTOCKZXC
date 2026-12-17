@@ -97,7 +97,7 @@ from datetime import datetime, timedelta, timezone
 SITE = (os.getenv("SHOP_URL", "").strip() or "https://knifemfg.co").rstrip("/")
 SHAPES = ["KH1", "KL2", "KL1", "KB1"]
 
-VERSION = "7.9 (3 Dec 2026)"
+VERSION = "7.9.1 (17 Dec 2026)"
 
 PREFER_IPV4 = os.getenv("PREFER_IPV4", "1").strip() != "0"
 _GETADDRINFO = socket.getaddrinfo
@@ -980,12 +980,23 @@ def extract_shape(title):
 WATCH_LIMIT = 10
 
 
-def watch_match(product_title, watches=None):
-    """The first watched name found in this product's title, or None."""
+def split_watch(entry):
+    """'Blankenship KB1' -> ('Blankenship', 'KB1'): a name that ends in one of the four sizes is a slot
+    for just that size. 'All Over' -> ('All Over', None): any size."""
+    parts = str(entry or "").split()
+    if len(parts) >= 2 and parts[-1].upper() in SHAPES:
+        return " ".join(parts[:-1]), parts[-1].upper()
+    return str(entry or ""), None
+
+
+def watch_match(product_title, watches=None, shape=None):
+    """The first watched name found in this product's title, or None.
+    A slot like 'Blankenship KB1' only counts for that size."""
     low = str(product_title or "").lower()
-    for name in (META.get("watches") if watches is None else watches) or []:
-        if name.lower() in low:
-            return name
+    for entry in (META.get("watches") if watches is None else watches) or []:
+        name, only = split_watch(entry)
+        if name.lower() in low and (only is None or only == shape):
+            return entry
     return None
 
 
@@ -1003,7 +1014,7 @@ def build_snapshot(products):
             vid = str(variant.get("id", ""))
             shape = extract_shape(variant.get("title", ""))
             title = variant.get("title", "")
-            watched = watch_match(name, watches)
+            watched = watch_match(name, watches, shape)
             if not vid or not (shape or watched):
                 continue
             snapshot[vid] = {
@@ -1013,7 +1024,7 @@ def build_snapshot(products):
                 "variant": title,
                 "size": re.sub(rf"\b{shape}\b", "", title, flags=re.I).strip(" -/·") if shape else "",
                 "shape": shape or (title or "variant"),          # a watched size is labelled by its own name
-                "watch": bool(watched and not shape),
+                "watch": bool(watched and (not shape or split_watch(watched)[1])),   # a slot always counts
                 "watch_name": watched or "",
                 "price": variant.get("price", ""),
                 "available": bool(variant.get("available", False)),
@@ -1240,9 +1251,10 @@ def alert_buttons(group, test=False):
             buttons.append({"text": btn(f"✖ {label}"), "callback_data": f"so:{shape}"})
 
     first = next(iter(live.values())) if live else group[0]
-    rows = [buttons[0:2], buttons[2:4]] if any(it.get("watch") is not True for it in group) else []
+    rows = [buttons[0:2], buttons[2:4]] if any(it.get("watch") is not True or it["shape"] in SHAPES
+                                               for it in group) else []
     extra = [{"text": btn(f"⚡ {it['shape']}"), "url": it["cart_url"]}
-             for it in group if it.get("watch")]
+             for it in group if it.get("watch") and it["shape"] not in SHAPES]
     rows += [extra[i:i + 2] for i in range(0, len(extra), 2)]
     rows += [
         [{"text": btn("🔗 Open page"), "url": first["product_url"]},
@@ -4157,7 +4169,7 @@ def status_text():
         for name in watches:
             hits = [it for it in snapshot.values() if it.get("watch_name") == name and it["available"]]
             seen = any(it.get("watch_name") == name for it in snapshot.values()) or any(
-                name.lower() in it["product"].lower() for it in snapshot.values())
+                split_watch(name)[0].lower() in it["product"].lower() for it in snapshot.values())
             if hits:
                 lines.append(f"👀 <b>{esc(name)}</b> · {len(hits)} in stock")
                 for it in hits[:3]:
@@ -4860,6 +4872,7 @@ def handle_watch(argument):
         send_text(
             f"👀 <h>Watching</h>\n{LINE}\n{body}\n{LINE}\n"
             "<b>/watch All Over</b> alerts you for any size of a deck with that name.\n"
+            "<b>/watch Blankenship KB1</b> alerts you for just that size of it.\n"
             "<b>/unwatch All Over</b> stops it."
         )
         return
@@ -4874,9 +4887,12 @@ def handle_watch(argument):
         return
     watches.append(name)
     save_meta()
+    deck, only = split_watch(name)
+    what = (f"Only the <b>{only}</b> size of a deck with <b>{esc(deck)}</b> in its name, even though "
+            f"{only} is not one of your /sizes." if only else "Any size of a deck with that name.")
     send_text(
         f"👀 <h>Watching {esc(name)}</h>\n{LINE}\n"
-        "Any size of a deck with that name. If one is in stock now, or comes back, you get an alert. "
+        f"{what} If one is in stock now, or comes back, you get an alert. "
         "Changes show from my next check."
     )
 

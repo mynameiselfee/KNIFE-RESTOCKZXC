@@ -1361,6 +1361,48 @@ class RadarTests(unittest.TestCase):
         self.assertNotIn("✅ I bought it", texts)
         self.assertIn("/cart/300:1", [b["url"] for row in rows for b in row if "url" in b][0])
 
+    def blank_world(self, kb1=False, kl1=False):
+        """A Blankenship deck in KL1 and KB1, neither of which is in the default sizes (KH1 KL2)."""
+        self.r.META.update(my_sizes=["KH1", "KL2"], sizes_v67=True)
+        extra = [{"title": "Blankenship", "handle": "blankenship", "images": [{"src": "https://img/b.jpg"}], "variants": [
+            {"id": 500, "title": "34mm KL1", "price": "48.00", "available": kl1},
+            {"id": 501, "title": "34mm KB1", "price": "48.00", "available": kb1}]}]
+        return shop(False, False, False, False, extra=extra)
+
+    def test_a_name_and_size_slot_counts_only_that_size(self):
+        self.r.META["watches"] = ["blankenship kb1"]
+        snap = self.r.build_snapshot(self.blank_world())
+        self.assertTrue(snap["501"]["watch"])
+        self.assertEqual(snap["501"]["shape"], "KB1")
+        self.assertFalse(snap["500"]["watch"])
+        self.assertTrue(self.r.is_mine(snap["501"]))
+        self.assertFalse(self.r.is_mine(snap["500"]))
+        self.assertEqual(self.r.split_watch("All Over"), ("All Over", None))
+        self.assertEqual(self.r.split_watch("Blankenship kb1"), ("Blankenship", "KB1"))
+
+    def test_a_slot_restock_alerts_with_a_buy_button_and_other_sizes_stay_quiet(self):
+        self.r.META["watches"] = ["Blankenship KB1"]
+        self.world["products"] = self.blank_world()
+        self.r.check_stock()
+        self.world["products"] = self.blank_world(kl1=True)
+        self.sent.clear()
+        self.r.check_stock()
+        self.assertFalse([p for m, p in self.sent if m == "sendPhoto"])            # KL1 is not the slot
+        self.world["products"] = self.blank_world(kl1=True, kb1=True)
+        self.r.check_stock()
+        photo = [p for m, p in self.sent if m == "sendPhoto"][0]
+        self.assertIn("Blankenship", photo["caption"])
+        rows = json.loads(photo["reply_markup"])["inline_keyboard"]
+        urls = [b["url"] for row in rows for b in row if b["text"].startswith("⚡") and "url" in b]
+        self.assertTrue(any("/cart/501:1" in u for u in urls))
+        self.assertNotIn("✅ I bought it", [b["text"] for row in rows for b in row])
+
+    def test_watch_explains_a_slot(self):
+        self.r.handle_watch("Blankenship KB1")
+        self.assertIn("Only the <b>KB1</b> size", self.texts()[-1])
+        self.r.handle_unwatch("blankenship kb1")
+        self.assertEqual(self.r.META["watches"], [])
+
     def test_status_shows_what_you_watch(self):
         self.r.META["watches"] = ["All Over", "Nothing Like This"]
         self.world["products"] = self.watch_world(deck_live=True)
