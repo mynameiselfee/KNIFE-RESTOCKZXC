@@ -100,7 +100,7 @@ from datetime import datetime, timedelta, timezone
 SITE = (os.getenv("SHOP_URL", "").strip() or "https://knifemfg.co").rstrip("/")
 SHAPES = ["KH1", "KL2", "KL1", "KB1"]
 
-VERSION = "8.0 (18 Dec 2026)"
+VERSION = "8.0.1 (18 Dec 2026)"
 
 PREFER_IPV4 = os.getenv("PREFER_IPV4", "1").strip() != "0"
 _GETADDRINFO = socket.getaddrinfo
@@ -4222,7 +4222,7 @@ def help_text():
         "/parcels · /track NUMBER · /untrack NUMBER\n"
         "\n"
         "<h>More</h>\n"
-        "/password WORD · /test · /info · /fonts · /help\n"
+        "/password WORD · /test · /quiztest · /info · /fonts · /help\n"
         "/board · /news (on or off)\n"
         f"{LINE}\n"
         f"🟢 online · {mode_line()}\n"
@@ -4600,6 +4600,42 @@ def answer_variants(answers):
             if v and v not in out and v not in PAGE_PW["tried"]:
                 out.append(v)
     return out[:4]
+
+
+QUIZ_SAMPLE = ("KNIFE MFG CO · Drop today at noon. To get the password, answer this question: "
+               "In which US city is Knife Mfg. Co. based? · Enter password")
+
+
+def quiz_test():
+    """/quiztest: a practice run of the question answerer on a made-up password page.
+    Shows what you would get on drop day. Nothing is tried on the real shop."""
+    if not ANTHROPIC_API_KEY:
+        send_text("🤖 <h>Question answerer is off</h>\n" + LINE + "\nAdd <b>ANTHROPIC_API_KEY</b> in Railway first.")
+        return
+    send_text("🧪 <h>Testing the question answerer…</h>\n" + LINE + f"\nSample page: <i>{esc(QUIZ_SAMPLE)}</i>")
+
+    def run():
+        started = time.time()
+        try:
+            result = ask_claude(QUIZ_SAMPLE)
+        except Exception as e:
+            send_text("❌ <h>Test failed</h>\n" + LINE + f"\n<i>{esc(str(e)[:200])}</i>\n"
+                      "Check ANTHROPIC_API_KEY in Railway and the credit at platform.claude.com.")
+            return
+        took = time.time() - started
+        best = result["answers"][0] if result["answers"] else ""
+        send_text(
+            "✅ <h>Question answerer works</h>\n" + LINE + "\n"
+            f"❓ <i>{esc(result['question'] or '(no question found)')}</i>\n"
+            + (f"💡 <code>{esc(best)}</code>  ← tap to copy\n" if best else "🤔 no answer\n")
+            + f"⏱ answered in {took:.1f}s · cost about US$0.01\n"
+            "This was a practice run: nothing was tried on the real shop.",
+            {"inline_keyboard": [[{"text": btn("🛒 Open shop"), "url": SITE}]]},
+        )
+    if ANSWER_ASYNC:
+        threading.Thread(target=run, daemon=True).start()
+    else:
+        run()
 
 
 def maybe_answer_question(text):
@@ -5144,6 +5180,8 @@ def handle_command(command):
         send_text(help_text(), help_markup())
     elif command == "/test":
         send_test_alert()
+    elif command in ("/quiztest", "/qtest"):
+        quiz_test()
     elif command == "/calm":
         handle_drop("off")
     elif command == "/stats":
@@ -5334,6 +5372,7 @@ MENU_COMMANDS = [
     ("untrack", "Stop following a parcel"),
     ("password", "Send the shop password"),
     ("test", "Send a sample alert"),
+    ("quiztest", "Test the password question answerer"),
     ("info", "Version and settings"),
     ("help", "Show all commands"),
 ]
