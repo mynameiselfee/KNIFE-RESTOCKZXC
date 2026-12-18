@@ -374,7 +374,7 @@ class RadarTests(unittest.TestCase):
         r.ANSWER_ASYNC = False
         r.ANTHROPIC_API_KEY = "sk-test"
         asked = []
-        r.ask_claude = lambda page, extra="": asked.append(page) or result
+        r.ask_claude = lambda page, extra="", rejected=None: asked.append(page) or result
         tried = []
         def unlock(quiet=False):
             tried.append(r.shop_password())
@@ -388,7 +388,7 @@ class RadarTests(unittest.TestCase):
                                           "sure": True, "note": ""}, accept="chicago")
         r.note_locked("Answer this to get in: What city is Knife Mfg from?")
         self.assertEqual(len(asked), 1)
-        self.assertEqual(tried, ["Chicago", "chicago"])
+        self.assertEqual(tried, ["chicago"])
         msg = [p for m, p in self.sent if "Question on the shop page" in p.get("text", "")][0]["text"]
         self.assertIn("<code>chicago</code>", msg)
         self.assertIn("It works", msg)
@@ -400,11 +400,43 @@ class RadarTests(unittest.TestCase):
         asked, tried = self._quiz_setup({"question": "2 + 2?", "answers": ["4", "four"], "sure": True,
                                           "note": "type it in the box"})
         r.note_locked("Quick question: 2 + 2?")
-        self.assertEqual(tried, ["4", "four", "Four"])
+        self.assertEqual(tried[:3], ["4", "four", "Four"])
+        self.assertEqual(len(asked), 2)                       # asked again after the first answers failed
         msg = [p for m, p in self.sent if "Question on the shop page" in p.get("text", "")][0]["text"]
         self.assertIn("<code>4</code>", msg)
         self.assertIn("didn't take it", msg)
         self.assertEqual(r.shop_password(), "")
+
+    def test_first_name_alone_is_tried_before_the_full_name(self):
+        r = self.r
+        v = r.answer_variants(["Bailey Blankenship"])
+        self.assertEqual(v[:2], ["bailey", "Bailey"])
+        self.assertIn("baileyblankenship", v)
+        self.assertIn("blankenship", v)
+
+    def test_it_keeps_trying_with_new_answers_until_one_works(self):
+        r = self.r
+        r.ANSWER_ASYNC = False
+        r.ANTHROPIC_API_KEY = "sk-test"
+        rounds = []
+        def ask(page, extra="", rejected=None):
+            rounds.append(list(rejected or []))
+            if not rejected:
+                return {"question": "Which pro model came out this week?", "answers": ["Kevin Hanrahan"], "sure": False, "note": ""}
+            return {"question": "Which pro model came out this week?", "answers": ["Bailey Blankenship"], "sure": True, "note": ""}
+        r.ask_claude = ask
+        tried = []
+        def unlock(quiet=False):
+            tried.append(r.shop_password())
+            return r.shop_password() == "bailey"
+        r.try_unlock = unlock
+        r.note_locked("Answer: which pro model came out this week?")
+        self.assertEqual(len(rounds), 2)
+        self.assertIn("kevin", rounds[1])                     # Claude was told what was rejected
+        self.assertEqual(tried[-1], "bailey")
+        msg = [p for m, p in self.sent if "Question on the shop page" in p.get("text", "")][0]["text"]
+        self.assertIn("<code>bailey</code>", msg)
+        self.assertIn("It works", msg)
 
     def test_no_key_or_no_question_means_claude_is_not_asked(self):
         r = self.r

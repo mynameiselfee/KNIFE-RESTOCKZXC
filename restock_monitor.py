@@ -101,7 +101,7 @@ from datetime import datetime, timedelta, timezone
 SITE = (os.getenv("SHOP_URL", "").strip() or "https://knifemfg.co").rstrip("/")
 SHAPES = ["KH1", "KL2", "KL1", "KB1"]
 
-VERSION = "8.3 (19 Dec 2026)"
+VERSION = "8.4 (19 Dec 2026)"
 
 PREFER_IPV4 = os.getenv("PREFER_IPV4", "1").strip() != "0"
 _GETADDRINFO = socket.getaddrinfo
@@ -4578,7 +4578,7 @@ KNIFE_FACTS = os.getenv("KNIFE_FACTS", "").strip() or (
 )
 
 
-def ask_claude(page, extra=""):
+def ask_claude(page, extra="", rejected=None):
     """Asks Claude whether the password page shows a question, and for its answer.
     Returns {"question": str|None, "answers": [..], "sure": bool, "note": str}."""
     prompt = (
@@ -4589,10 +4589,12 @@ def ask_claude(page, extra=""):
         f"VISIBLE TEXT:\n{page[:3000]}\n\nHIDDEN TEXT (labels, placeholders, captions):\n{extra[:1500]}\n\n"
         "If there is a question or riddle meant to be answered, answer it. Reply with JSON only, no other text:\n"
         '{"question": "<the question, or null if there is none>", '
-        '"answers": ["<best answer, short, as a person would type it>", "<up to 3 other likely spellings/forms>"], '
+        '"answers": ["<best answer, short, as a person would type it>", "<up to 5 other likely answers or forms>"], '
         '"sure": true or false, "note": "<5-10 words: why, or what a human must do>"}\n'
         "Keep answers to the bare word(s) or number, no punctuation. For a question about a person, put their "
         "first name first, then the full name and the last name. If you can't know the answer, give an empty list."
+        + ("\n\nTHE SHOP ALREADY REJECTED THESE, so give different answers (other people, other products, "
+           "nicknames, numbers, shapes): " + ", ".join(rejected) if rejected else "")
     )
     body = json.dumps({
         "model": ANSWER_MODEL,
@@ -4608,21 +4610,39 @@ def ask_claude(page, extra=""):
     text = "".join(part.get("text", "") for part in reply.get("content", []) if part.get("type") == "text")
     match = re.search(r"\{.*\}", text, re.S)
     data = json.loads(match.group(0)) if match else {}
-    answers = [str(a).strip() for a in (data.get("answers") or []) if str(a).strip()][:4]
+    answers = [str(a).strip() for a in (data.get("answers") or []) if str(a).strip()][:6]
     question = data.get("question")
     question = str(question).strip() if question and str(question).strip().lower() not in ("null", "none") else None
     return {"question": question, "answers": answers, "sure": bool(data.get("sure")), "note": str(data.get("note") or "")[:120]}
 
 
-def answer_variants(answers):
-    """The answers as given, then lower case, Title case and without spaces: at most 4 tries."""
+ANSWER_TRIES = 10          # most passwords tried for one question in one round (each spelling only once)
+
+
+def answer_variants(answers, limit=ANSWER_TRIES):
+    """Every sensible way to type each answer: first name alone ("bailey") before the full name
+    ("baileyblankenship", "Bailey Blankenship"), then last name, in lower and Title case."""
     out = []
+
+    def add(v):
+        v = v.strip().strip(".,!?'\"")
+        if v and v not in out and v not in PAGE_PW["tried"]:
+            out.append(v)
     for a in answers:
-        for v in (a, a.lower(), a.title(), a.replace(" ", ""), a.replace(" ", "").lower()):
-            v = v.strip()
-            if v and v not in out and v not in PAGE_PW["tried"]:
-                out.append(v)
-    return out[:4]
+        words = a.split()
+        if len(words) > 1:                       # a person or a two-word name
+            add(words[0].lower())
+            add(words[0].title())
+        add(a.lower())
+        add(a)
+        add(a.title())
+        add(a.replace(" ", "").lower())
+        add(a.replace(" ", ""))
+        add(a.replace(" ", "-").lower())
+        if len(words) > 1:
+            add(words[-1].lower())
+            add(words[-1].title())
+    return out[:limit]
 
 
 def remember_products(products):
@@ -4728,15 +4748,34 @@ def answer_question(text, extra=""):
     start_drop(60)
     log(f"Question on the password page answered in {time.time() - started:.1f}s ({len(result['answers'])} answer(s)).")
     worked = None
-    tries = answer_variants(result["answers"]) if not PW.get("using") else []
-    for word in tries:
-        PAGE_PW["tried"].append(word)
-        META["shop_password"] = word
-        META["shop_password_t"] = time.time()
-        PW.update(bad=None, last_try=0.0)
-        if try_unlock(quiet=True):
-            worked = word
-            break
+    tries = []
+
+    def attempt(words):
+        for word in words:
+            if PW.get("using"):
+                return None
+            tries.append(word)
+            PAGE_PW["tried"].append(word)
+            META["shop_password"] = word
+            META["shop_password_t"] = time.time()
+            PW.update(bad=None, last_try=0.0)
+            if try_unlock(quiet=True):
+                return word
+        return None
+
+    if not PW.get("using"):
+        worked = attempt(answer_variants(result["answers"]))
+        if not worked and tries:
+            # round 2: tell Claude what was rejected and ask for different answers
+            try:
+                second = ask_claude(text, extra, rejected=list(tries))
+                more = [a for a in second["answers"] if a not in result["answers"]]
+                if more:
+                    log(f"First answers rejected; trying {len(more)} more.")
+                    result["answers"] += more
+                    worked = attempt(answer_variants(more))
+            except Exception as e:
+                log(f"Second round of answers failed: {str(e)[:120]}")
     if worked:
         save_meta()
     elif tries:
