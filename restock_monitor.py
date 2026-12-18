@@ -100,7 +100,7 @@ from datetime import datetime, timedelta, timezone
 SITE = (os.getenv("SHOP_URL", "").strip() or "https://knifemfg.co").rstrip("/")
 SHAPES = ["KH1", "KL2", "KL1", "KB1"]
 
-VERSION = "8.0 (18 Dec 2026)"
+VERSION = "8.1 (19 Dec 2026)"
 
 PREFER_IPV4 = os.getenv("PREFER_IPV4", "1").strip() != "0"
 _GETADDRINFO = socket.getaddrinfo
@@ -4557,6 +4557,20 @@ QUESTION_HINTS = re.compile(
     re.I)
 
 
+# What a fan would know, so "easy questions" about the shop can be answered (knifemfg.co/pages/team).
+KNIFE_FACTS = os.getenv("KNIFE_FACTS", "").strip() or (
+    "Knife Mfg. Co. (KNIFE MFG CO): handmade fingerboard company in Chicago, Illinois, USA. "
+    "Team riders: Andy Cole (Illinois), Bailey Blankenship (Florida), Tobias 'Stolly' Stoll (Germany), "
+    "Jay Linehan (New Hampshire), Kevin Hanrahan (New Jersey), Zach VanGelder (New York), "
+    "Brendan Houston (Kentucky), Nolan Marchi (Illinois). "
+    "Pro shapes: K01 29mm = Brendan Houston, KH1 32mm = Kevin Hanrahan, KS1/KS2 33mm = Stolly, "
+    "KB1 34mm = Bailey Blankenship, KL1 34mm = Jay Linehan, KC3 36mm = Andy Cole; KL2 is 32.5mm. "
+    "Known graphics: Bailey Blankenship 'Magazine', Andy Cole 'Scratcher', 'Hell on Earth', 'Bloodbath', "
+    "'Tabloid', 'Poltergeist', 'Wheel of Chance', 'Beware', 'Fortress', 'Ladder', 'Utilitarian'. "
+    "Passwords are usually one plain word, often a rider's FIRST name (a past answer was 'bailey')."
+)
+
+
 def ask_claude(page, extra=""):
     """Asks Claude whether the password page shows a question, and for its answer.
     Returns {"question": str|None, "answers": [..], "sure": bool, "note": str}."""
@@ -4564,12 +4578,14 @@ def ask_claude(page, extra=""):
         "This is the text of a locked shop's password page (Knife Mfg. Co., a fingerboard brand in Chicago, USA). "
         "The shop said customers must answer a very easy question to get the password; the answer may itself "
         "be the password.\n\n"
+        f"FACTS ABOUT THE SHOP:\n{KNIFE_FACTS}\n\n"
         f"VISIBLE TEXT:\n{page[:3000]}\n\nHIDDEN TEXT (labels, placeholders, captions):\n{extra[:1500]}\n\n"
         "If there is a question or riddle meant to be answered, answer it. Reply with JSON only, no other text:\n"
         '{"question": "<the question, or null if there is none>", '
         '"answers": ["<best answer, short, as a person would type it>", "<up to 3 other likely spellings/forms>"], '
         '"sure": true or false, "note": "<5-10 words: why, or what a human must do>"}\n'
-        "Keep answers to the bare word(s) or number, no punctuation. If you can't know the answer, give an empty list."
+        "Keep answers to the bare word(s) or number, no punctuation. For a question about a person, put their "
+        "first name first, then the full name and the last name. If you can't know the answer, give an empty list."
     )
     body = json.dumps({
         "model": ANSWER_MODEL,

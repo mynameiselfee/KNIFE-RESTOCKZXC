@@ -442,6 +442,26 @@ class RadarTests(unittest.TestCase):
         self.assertEqual(seen["h"].get("X-api-key"), "sk-test")
         self.assertEqual(seen["b"]["model"], r.ANSWER_MODEL)
 
+    def test_claude_gets_the_shops_team_names_as_facts(self):
+        r = self.r
+        r.ANTHROPIC_API_KEY = "sk-test"
+        seen = {}
+        class Reply:
+            def read(self):
+                return json.dumps({"content": [{"type": "text", "text": '{"question": "Whose pro deck?", "answers": ["Bailey"], "sure": true, "note": ""}'}]}).encode()
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+        real = urllib.request.urlopen
+        urllib.request.urlopen = lambda req, timeout=0: (seen.update(b=json.loads(req.data)) or Reply())
+        try:
+            r.ask_claude("Whose pro deck is the Magazine?")
+        finally:
+            urllib.request.urlopen = real
+        prompt = seen["b"]["messages"][0]["content"]
+        for name in ("Bailey Blankenship", "Kevin Hanrahan", "Stolly", "Andy Cole", "Jay Linehan", "Zach VanGelder",
+                     "Brendan Houston", "Nolan Marchi", "Chicago"):
+            self.assertIn(name, prompt)
+
     def test_gzip_responses_are_read(self):
         class Resp:
             headers = {"Content-Encoding": "gzip"}
