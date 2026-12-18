@@ -508,6 +508,22 @@ class RadarTests(unittest.TestCase):
         r.handle_hint("clear")
         self.assertNotIn("Notes from", r.shop_context())
 
+    def test_a_rider_question_ends_by_trying_every_riders_first_name(self):
+        r = self.r
+        r.ANSWER_ASYNC = False
+        r.ANTHROPIC_API_KEY = "sk-test"
+        r.ask_claude = lambda page, extra="", rejected=None: {"question": "Whose pro model dropped this week?",
+                                                              "answers": ["Kevin Hanrahan"], "sure": False, "note": ""}
+        tried = []
+        def unlock(quiet=False):
+            tried.append(r.shop_password())
+            return r.shop_password() == "nolan"
+        r.try_unlock = unlock
+        r.note_locked("Whose pro model dropped this week?")
+        self.assertEqual(tried[0], "kevin")
+        self.assertEqual(tried[-1], "nolan")
+        self.assertEqual(tried.count("kevin"), 1)              # never the same word twice
+
     def test_gzip_responses_are_read(self):
         class Resp:
             headers = {"Content-Encoding": "gzip"}

@@ -32,6 +32,7 @@ Railway variables (only the first two are required)
                           answer as the password (Claude API, about US$0.01 a question; optional)
     ANSWER_MODEL          the Claude model that answers (default claude-haiku-5-5)
     KNIFE_FACTS           what the answerer knows about the shop (default: the Knife team, shapes, graphics)
+    RIDER_NAMES           first names tried last for a question about a rider (default: the Knife team)
   Alarm
     BARK_KEY              the Bark app's key: the loud alarm that breaks through Silent (see /alarm).
                           Several phones: put each phone's key, separated by commas
@@ -101,7 +102,7 @@ from datetime import datetime, timedelta, timezone
 SITE = (os.getenv("SHOP_URL", "").strip() or "https://knifemfg.co").rstrip("/")
 SHAPES = ["KH1", "KL2", "KL1", "KB1"]
 
-VERSION = "8.4 (19 Dec 2026)"
+VERSION = "8.5 (19 Dec 2026)"
 
 PREFER_IPV4 = os.getenv("PREFER_IPV4", "1").strip() != "0"
 _GETADDRINFO = socket.getaddrinfo
@@ -4616,6 +4617,9 @@ def ask_claude(page, extra="", rejected=None):
     return {"question": question, "answers": answers, "sure": bool(data.get("sure")), "note": str(data.get("note") or "")[:120]}
 
 
+RIDER_FIRST_NAMES = [n.strip() for n in os.getenv(
+    "RIDER_NAMES", "bailey,andy,stolly,jay,kevin,brendan,zach,nolan,tobias").split(",") if n.strip()]
+RIDER_QUESTION = re.compile(r"\b(who|whose|rider|riders|pro|team|model|deck|name|skater|fingerboarder)\b", re.I)
 ANSWER_TRIES = 10          # most passwords tried for one question in one round (each spelling only once)
 
 
@@ -4776,6 +4780,10 @@ def answer_question(text, extra=""):
                     worked = attempt(answer_variants(more))
             except Exception as e:
                 log(f"Second round of answers failed: {str(e)[:120]}")
+        if not worked and tries and RIDER_QUESTION.search(result["question"] or text):
+            # round 3: a question about a rider or pro deck: every rider's first name
+            log("Still no luck: trying every rider's first name.")
+            worked = attempt(answer_variants(RIDER_FIRST_NAMES, limit=len(RIDER_FIRST_NAMES) * 2))
     if worked:
         save_meta()
     elif tries:
