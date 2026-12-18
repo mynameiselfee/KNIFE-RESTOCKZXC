@@ -101,7 +101,7 @@ from datetime import datetime, timedelta, timezone
 SITE = (os.getenv("SHOP_URL", "").strip() or "https://knifemfg.co").rstrip("/")
 SHAPES = ["KH1", "KL2", "KL1", "KB1"]
 
-VERSION = "8.1.1 (19 Dec 2026)"
+VERSION = "8.2 (19 Dec 2026)"
 
 PREFER_IPV4 = os.getenv("PREFER_IPV4", "1").strip() != "0"
 _GETADDRINFO = socket.getaddrinfo
@@ -4560,14 +4560,20 @@ QUESTION_HINTS = re.compile(
 
 # What a fan would know, so "easy questions" about the shop can be answered (knifemfg.co/pages/team).
 KNIFE_FACTS = os.getenv("KNIFE_FACTS", "").strip() or (
-    "Knife Mfg. Co. (KNIFE MFG CO): handmade fingerboard company in Chicago, Illinois, USA. "
-    "Team riders: Andy Cole (Illinois), Bailey Blankenship (Florida), Tobias 'Stolly' Stoll (Germany), "
-    "Jay Linehan (New Hampshire), Kevin Hanrahan (New Jersey), Zach VanGelder (New York), "
-    "Brendan Houston (Kentucky), Nolan Marchi (Illinois). "
-    "Pro shapes: K01 29mm = Brendan Houston, KH1 32mm = Kevin Hanrahan, KS1/KS2 33mm = Stolly, "
-    "KB1 34mm = Bailey Blankenship, KL1 34mm = Jay Linehan, KC3 36mm = Andy Cole; KL2 is 32.5mm. "
-    "Known graphics: Bailey Blankenship 'Magazine', Andy Cole 'Scratcher', 'Hell on Earth', 'Bloodbath', "
-    "'Tabloid', 'Poltergeist', 'Wheel of Chance', 'Beware', 'Fortress', 'Ladder', 'Utilitarian'. "
+    "Knife Mfg. Co. (KNIFE MFG CO, 'Knife'): handmade fingerboard company in Chicago, Illinois, USA, created in 2019 "
+    "by founder Andy Eclov. Motto: 'fingerboarding for the freaks'. Its Chicago shop is Index Fingerboarding "
+    "('Index Chicago'), 1136 N. Milwaukee Ave, Wicker Park. Decks: 5-ply Canadian maple, black-dyed plies, K26 mold. "
+    "First full-length team video: 'Utilitarian' (October 2025). Instagram: @knifemfgco. "
+    "Team riders: Andy Cole (Illinois, Instagram @andyfingerboarding, pro shape KC3 36mm, pro graphic 'Scratcher'); "
+    "Bailey Blankenship (Florida, @fingerbails, KB1 34mm, pro graphic 'Magazine'); "
+    "Tobias 'Stolly' Stoll (Germany, @stollypop, KS1/KS2 33mm, pro graphics 'Ladder' and 'Crows'); "
+    "Jay Linehan (New Hampshire, KL1 34mm, pro graphic 'Mask'); "
+    "Kevin Hanrahan (New Jersey, KH1 32mm, pro graphic 'Fortress'); "
+    "Brendan Houston (Kentucky, @_boxedlunch_, K01 29mm, pro graphic 'Prelude', the FIRST rider to join Knife); "
+    "Zach VanGelder (New York, likely @van.fb); Nolan Marchi (Illinois). "
+    "Other team Instagram names: @engineofhell, @hands_nstuff, @finger_idiot. KL2 is the 32.5mm shape. "
+    "Graphics: Hell on Earth, Bloodbath Logo, Hand of Doom, Civil Death, Beware, Synopsis, Blockbuster, Tabloid, "
+    "Poltergeist, Wheel of Chance, Magazine, Scratcher, Ladder, Crows, Mask, Fortress, Prelude. "
     "Passwords are usually one plain word, often a rider's FIRST name (a past answer was 'bailey')."
 )
 
