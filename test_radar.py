@@ -462,6 +462,20 @@ class RadarTests(unittest.TestCase):
                      "Brendan Houston", "Nolan Marchi", "Chicago"):
             self.assertIn(name, prompt)
 
+    def test_newest_products_and_hints_reach_the_answerer(self):
+        r = self.r
+        r.remember_products([
+            {"title": "Tabloid", "published_at": "2026-11-01T10:00:00-06:00"},
+            {"title": "Bailey Blankenship \"Magazine\"", "published_at": "2026-12-15T10:00:00-06:00"},
+        ])
+        r.handle_hint("Blankenship pro deck drops this week")
+        ctx = r.shop_context()
+        self.assertLess(ctx.index("Magazine"), ctx.index("Tabloid"))      # newest first
+        self.assertIn("2026-12-15", ctx)
+        self.assertIn("Blankenship pro deck drops this week", ctx)
+        r.handle_hint("clear")
+        self.assertNotIn("Notes from", r.shop_context())
+
     def test_gzip_responses_are_read(self):
         class Resp:
             headers = {"Content-Encoding": "gzip"}

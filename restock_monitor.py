@@ -101,7 +101,7 @@ from datetime import datetime, timedelta, timezone
 SITE = (os.getenv("SHOP_URL", "").strip() or "https://knifemfg.co").rstrip("/")
 SHAPES = ["KH1", "KL2", "KL1", "KB1"]
 
-VERSION = "8.2 (19 Dec 2026)"
+VERSION = "8.3 (19 Dec 2026)"
 
 PREFER_IPV4 = os.getenv("PREFER_IPV4", "1").strip() != "0"
 _GETADDRINFO = socket.getaddrinfo
@@ -4223,7 +4223,7 @@ def help_text():
         "/parcels · /track NUMBER · /untrack NUMBER\n"
         "\n"
         "<h>More</h>\n"
-        "/password WORD · /test · /info · /fonts · /help\n"
+        "/password WORD · /hint NOTE · /test · /info · /fonts · /help\n"
         "/board · /news (on or off)\n"
         f"{LINE}\n"
         f"🟢 online · {mode_line()}\n"
@@ -4585,7 +4585,7 @@ def ask_claude(page, extra=""):
         "This is the text of a locked shop's password page (Knife Mfg. Co., a fingerboard brand in Chicago, USA). "
         "The shop said customers must answer a very easy question to get the password; the answer may itself "
         "be the password.\n\n"
-        f"FACTS ABOUT THE SHOP:\n{KNIFE_FACTS}\n\n"
+        f"FACTS ABOUT THE SHOP:\n{KNIFE_FACTS}\n{shop_context()}\n\n"
         f"VISIBLE TEXT:\n{page[:3000]}\n\nHIDDEN TEXT (labels, placeholders, captions):\n{extra[:1500]}\n\n"
         "If there is a question or riddle meant to be answered, answer it. Reply with JSON only, no other text:\n"
         '{"question": "<the question, or null if there is none>", '
@@ -4623,6 +4623,66 @@ def answer_variants(answers):
             if v and v not in out and v not in PAGE_PW["tried"]:
                 out.append(v)
     return out[:4]
+
+
+def remember_products(products):
+    """Keeps the shop's product names with when they were first listed (Shopify's date, or when the radar
+    first saw them), so a question like "which pro deck came out this week?" can be answered while locked."""
+    seen = META.get("recent_products") or []
+    known = {p["title"] for p in seen}
+    added = False
+    for product in products or []:
+        title = str(product.get("title") or "").strip()
+        if not title or title in known:
+            continue
+        when = 0.0
+        for field in ("published_at", "created_at"):
+            raw = str(product.get(field) or "")
+            try:
+                when = datetime.fromisoformat(raw.replace("Z", "+00:00")).timestamp()
+                break
+            except ValueError:
+                continue
+        seen.append({"title": title[:80], "t": when or time.time()})
+        known.add(title)
+        added = True
+    if added:
+        seen.sort(key=lambda p: p["t"], reverse=True)
+        META["recent_products"] = seen[:40]
+        save_meta()
+
+
+def shop_context():
+    """The live part of what the answerer knows: newest products and your /hint notes."""
+    lines = []
+    recent = (META.get("recent_products") or [])[:15]
+    if recent:
+        lines.append("Products on the shop, newest first (date first listed, UTC): " + "; ".join(
+            f"{p['title']} ({datetime.fromtimestamp(p['t'], timezone.utc).strftime('%Y-%m-%d')})" for p in recent))
+    hints = [h for h in (META.get("hints") or []) if time.time() - h.get("t", 0) < 14 * 86400]
+    if hints:
+        lines.append("Notes from the shop's Instagram this week: " + "; ".join(h["text"] for h in hints))
+    lines.append(f"Today is {datetime.now(timezone.utc).strftime('%A %Y-%m-%d')} (UTC).")
+    return "\n".join(lines)
+
+
+def handle_hint(text):
+    """/hint TEXT adds a note the question answerer uses (e.g. what their Instagram said). /hint clear empties it."""
+    text = (text or "").strip()
+    hints = [h for h in (META.get("hints") or []) if time.time() - h.get("t", 0) < 14 * 86400]
+    if text.lower() in ("clear", "off", "reset"):
+        META["hints"] = []
+        save_meta()
+        send_text("🧹 <h>Hints cleared</h>")
+        return
+    if text:
+        hints.append({"text": text[:300], "t": time.time()})
+        META["hints"] = hints[-12:]
+        save_meta()
+    lines = ["💭 <h>Hints for the question answerer</h>", LINE]
+    lines += [f"• {esc(h['text'])}" for h in META.get("hints") or []] or ["(none yet)"]
+    lines.append("Add one: /hint Blankenship pro deck drops this week · clear: /hint clear")
+    send_text("\n".join(lines))
 
 
 def maybe_answer_question(text):
@@ -4809,6 +4869,10 @@ def check_stock():
     products = fetch_products()
     snapshot = build_snapshot(products)
     took = time.time() - started
+    try:
+        remember_products(products)
+    except Exception as e:
+        log(f"Remembering product names failed: {e}")
     # The shop answered but lists none of the tracked sizes (decks hidden after a sell-out).
     # That is a real answer, not a broken feed: everything counts as sold out, no backoff.
     if not snapshot and not FEED["empty"]:
@@ -5321,6 +5385,10 @@ def telegram_listener(offset):
                     parts = text.split(None, 1)
                     handle_drop(parts[1] if len(parts) > 1 else "")
                     continue
+                if command == "/hint":
+                    parts = text.split(None, 1)
+                    handle_hint(parts[1] if len(parts) > 1 else "")
+                    continue
                 if command == "/password":
                     parts = text.split(None, 1)
                     handle_password(message["chat"]["id"], message["message_id"],
@@ -5356,6 +5424,7 @@ MENU_COMMANDS = [
     ("track", "Follow a parcel: /track NUMBER"),
     ("untrack", "Stop following a parcel"),
     ("password", "Send the shop password"),
+    ("hint", "Tell the question answerer something"),
     ("test", "Send a sample alert"),
     ("info", "Version and settings"),
     ("help", "Show all commands"),
