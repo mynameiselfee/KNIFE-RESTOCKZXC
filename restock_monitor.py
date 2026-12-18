@@ -31,6 +31,7 @@ Railway variables (only the first two are required)
     ANTHROPIC_API_KEY     lets the radar answer the "easy question" on a password page and try the
                           answer as the password (Claude API, about US$0.01 a question; optional)
     ANSWER_MODEL          the Claude model that answers (default claude-haiku-5-5)
+    KNIFE_FACTS           what the answerer knows about the shop (default: the Knife team, shapes, graphics)
   Alarm
     BARK_KEY              the Bark app's key: the loud alarm that breaks through Silent (see /alarm).
                           Several phones: put each phone's key, separated by commas
@@ -100,7 +101,7 @@ from datetime import datetime, timedelta, timezone
 SITE = (os.getenv("SHOP_URL", "").strip() or "https://knifemfg.co").rstrip("/")
 SHAPES = ["KH1", "KL2", "KL1", "KB1"]
 
-VERSION = "8.1 (19 Dec 2026)"
+VERSION = "8.1.1 (19 Dec 2026)"
 
 PREFER_IPV4 = os.getenv("PREFER_IPV4", "1").strip() != "0"
 _GETADDRINFO = socket.getaddrinfo
