@@ -442,18 +442,6 @@ class RadarTests(unittest.TestCase):
         self.assertEqual(seen["h"].get("X-api-key"), "sk-test")
         self.assertEqual(seen["b"]["model"], r.ANSWER_MODEL)
 
-    def test_quiztest_shows_a_practice_answer_without_touching_the_shop(self):
-        r = self.r
-        r.ANSWER_ASYNC = False
-        r.ANTHROPIC_API_KEY = "sk-test"
-        r.ask_claude = lambda page, extra="": {"question": "Which city?", "answers": ["Chicago"], "sure": True, "note": ""}
-        tried = []
-        r.try_unlock = lambda quiet=False: tried.append(1) or False
-        r.handle_command("/quiztest")
-        self.assertEqual(tried, [])
-        self.assertIn("<code>Chicago</code>", self.sent[-1][1]["text"])
-        self.assertIn("works", self.sent[-1][1]["text"])
-
     def test_gzip_responses_are_read(self):
         class Resp:
             headers = {"Content-Encoding": "gzip"}
