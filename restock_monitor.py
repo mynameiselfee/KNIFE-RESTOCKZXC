@@ -102,7 +102,7 @@ from datetime import datetime, timedelta, timezone
 SITE = (os.getenv("SHOP_URL", "").strip() or "https://knifemfg.co").rstrip("/")
 SHAPES = ["KH1", "KL2", "KL1", "KB1"]
 
-VERSION = "8.6 (27 Dec 2026)"
+VERSION = "8.7 (27 Dec 2026)"
 
 PREFER_IPV4 = os.getenv("PREFER_IPV4", "1").strip() != "0"
 _GETADDRINFO = socket.getaddrinfo
@@ -1462,6 +1462,46 @@ def go_target(token, vid):
     return target if target.startswith(SITE) else SITE
 
 
+def unlock_link():
+    """One-tap link: opens a bot page that submits the shop password for you, landing you inside the shop.
+    Falls back to the plain shop link when there is no saved password or no public page."""
+    url = public_url()
+    if url and shop_password():
+        return f"{url}/unlock/{go_token()}"
+    return SITE
+
+
+def unlock_page(token):
+    """HTML that auto-submits the storefront password to the shop, so your browser gets in with one tap.
+    Only works for a link I made (the go token). Shows the password as tap-to-copy if the shop blocks it."""
+    if not (token and GO["token"] and hmac.compare_digest(str(token), GO["token"])):
+        return None
+    pw = shop_password()
+    if not pw:
+        return ""                                  # caller sends you to the shop as usual
+    mark_awake()
+    p = esc(pw)
+    return (
+        "<!doctype html><html><head><meta charset='utf-8'>"
+        "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+        "<meta name='referrer' content='no-referrer'><title>Opening shop…</title>"
+        "<style>body{background:#111;color:#eee;font:600 18px/1.5 -apple-system,system-ui,sans-serif;"
+        "text-align:center;padding:48px 20px}a,button{font:inherit}"
+        ".b{display:inline-block;margin-top:18px;padding:14px 22px;border-radius:12px;border:0;"
+        "background:#e8482e;color:#fff;text-decoration:none}code{background:#222;padding:4px 8px;border-radius:6px}"
+        "</style></head><body>"
+        "<p>Opening the shop…</p>"
+        f"<form id='f' action='{esc(SITE)}/password' method='post' accept-charset='UTF-8'>"
+        "<input type='hidden' name='form_type' value='storefront_password'>"
+        "<input type='hidden' name='utf8' value='✓'>"
+        f"<input type='hidden' name='password' value='{p}'></form>"
+        f"<p>If it doesn't open on its own: <code>{p}</code></p>"
+        f"<button class='b' onclick=\"document.getElementById('f').submit()\">Enter shop</button>"
+        "<script>setTimeout(function(){try{document.getElementById('f').submit()}catch(e){}},400)</script>"
+        "</body></html>"
+    )
+
+
 # ============================================================
 # DROP CARDS
 # Each deck in stock gets its own card: its photo, its sizes in stock, and a buy button per size.
@@ -2755,6 +2795,19 @@ class RadarHandler(BaseHTTPRequestHandler):
             self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("Content-Length", "0")
             self.end_headers()
+        elif path.startswith("/unlock/") or path == "/unlock":
+            page = unlock_page(path[len("/unlock/"):].strip("/"))
+            if page is None:
+                self.reply(404, '{"error": "not found"}')
+            elif page == "":
+                self.send_response(302)
+                self.send_header("Location", SITE)
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Referrer-Policy", "no-referrer")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+            else:
+                self.reply(200, page, "text/html; charset=utf-8")
         elif path == "/api/state":
             if self.owner():
                 self.reply(200, json.dumps(dashboard_state()))
@@ -4801,7 +4854,7 @@ def answer_question(text, extra=""):
             lines.append(f"⚠️ try it yourself · {esc(result['question'])}")
     else:
         lines = [f"🤔 <i>{esc(result['question'])}</i>", "I don't know this one — answer it on the shop page."]
-    send_text("\n".join(lines), {"inline_keyboard": [[{"text": btn("🛒 Open shop"), "url": SITE}]]})
+    send_text("\n".join(lines), {"inline_keyboard": [[{"text": btn("🔓 Open shop"), "url": unlock_link()}]]})
     wake_ring("Knife Mfg Co: PASSWORD", (f"{best} — tap to open the shop" if best else result["question"][:120]))
 
 
@@ -4826,7 +4879,7 @@ def use_page_password(text):
         if try_unlock(quiet=True):
             worked = word
             break
-    button = {"inline_keyboard": [[{"text": btn("🛒 Open shop"), "url": SITE}]]}
+    button = {"inline_keyboard": [[{"text": btn("🔓 Open shop"), "url": unlock_link()}]]}
     wake_ring("Knife Mfg Co: PASSWORD", f"Password: {(worked or fresh[0])}. Tap to open the shop.")
     if worked:
         save_meta()

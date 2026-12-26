@@ -519,6 +519,26 @@ class RadarTests(unittest.TestCase):
         self.assertEqual(tried[-1], "nolan")
         self.assertEqual(tried.count("kevin"), 1)              # never the same word twice
 
+    def test_unlock_link_and_page_submit_the_password_for_you(self):
+        import os
+        r = self.r
+        os.environ["PUBLIC_URL"] = "https://mine.example"
+        try:
+            r.META["shop_password"] = ""
+            self.assertEqual(r.unlock_link(), r.SITE)          # no password: just the shop
+            r.META["shop_password"] = "bailey"
+            link = r.unlock_link()
+            self.assertEqual(link, f"https://mine.example/unlock/{r.go_token()}")
+            page = r.unlock_page(r.go_token())
+            self.assertIn(f"{r.SITE}/password", page)          # posts to the shop's password form
+            self.assertIn('name=\'password\' value=\'bailey\'', page)
+            self.assertIn("storefront_password", page)
+            self.assertIsNone(r.unlock_page("wrong-token"))    # a bad token gets nothing
+            r.META["shop_password"] = ""
+            self.assertEqual(r.unlock_page(r.go_token()), "")  # no password: caller redirects to shop
+        finally:
+            os.environ.pop("PUBLIC_URL", None)
+
     def test_gzip_responses_are_read(self):
         class Resp:
             headers = {"Content-Encoding": "gzip"}
