@@ -238,9 +238,8 @@ class RadarTests(unittest.TestCase):
         r.try_unlock = lambda quiet=False: tried.append(r.shop_password()) or False
         r.note_locked("Password: knives13 · drop at 8pm")
         self.assertEqual(tried, ["knives13"])
-        found = [p for m, p in self.sent if "password" in p.get("text", "").lower() and "<code>" in p.get("text", "")]
+        found = [p for m, p in self.sent if "<code>knives13</code>" in p.get("text", "")]
         self.assertEqual(len(found), 1)
-        self.assertIn("<code>knives13</code>", found[0]["text"])
         r.note_locked("Password: knives13 · drop at 8pm")         # same page again: not repeated
         self.assertEqual(tried, ["knives13"])
         self.assertTrue(r.fast_now())                              # found something: fast checks
@@ -256,9 +255,8 @@ class RadarTests(unittest.TestCase):
         r.note_locked("pw: Stolly99")
         self.assertEqual(tried, ["Stolly99", "crows"])
         self.assertEqual(r.shop_password(), "crows")
-        msg = [p for m, p in self.sent if "Password found" in p.get("text", "")]
-        self.assertIn("<code>crows</code>", msg[0]["text"])
-        self.assertIn("It works", msg[0]["text"])
+        msg = [p for m, p in self.sent if "<code>crows</code>" in p.get("text", "")]
+        self.assertIn("✅ works", msg[0]["text"])
 
     def test_passwords_hidden_in_the_page_code_are_found(self):
         c = self.r.page_password_candidates
@@ -389,9 +387,8 @@ class RadarTests(unittest.TestCase):
         r.note_locked("Answer this to get in: What city is Knife Mfg from?")
         self.assertEqual(len(asked), 1)
         self.assertEqual(tried, ["chicago"])
-        msg = [p for m, p in self.sent if "Question on the shop page" in p.get("text", "")][0]["text"]
-        self.assertIn("<code>chicago</code>", msg)
-        self.assertIn("It works", msg)
+        msg = [p for m, p in self.sent if "<code>chicago</code>" in p.get("text", "")][0]["text"]
+        self.assertIn("✅ works", msg)
         r.note_locked("Answer this to get in: What city is Knife Mfg from?")   # same page: Claude not asked again
         self.assertEqual(len(asked), 1)
 
@@ -402,9 +399,8 @@ class RadarTests(unittest.TestCase):
         r.note_locked("Quick question: 2 + 2?")
         self.assertEqual(tried[:3], ["4", "four", "Four"])
         self.assertEqual(len(asked), 2)                       # asked again after the first answers failed
-        msg = [p for m, p in self.sent if "Question on the shop page" in p.get("text", "")][0]["text"]
-        self.assertIn("<code>4</code>", msg)
-        self.assertIn("didn't take it", msg)
+        msg = [p for m, p in self.sent if "<code>4</code>" in p.get("text", "")][0]["text"]
+        self.assertIn("try it yourself", msg)
         self.assertEqual(r.shop_password(), "")
 
     def test_first_name_alone_is_tried_before_the_full_name(self):
@@ -434,9 +430,8 @@ class RadarTests(unittest.TestCase):
         self.assertEqual(len(rounds), 2)
         self.assertIn("kevin", rounds[1])                     # Claude was told what was rejected
         self.assertEqual(tried[-1], "bailey")
-        msg = [p for m, p in self.sent if "Question on the shop page" in p.get("text", "")][0]["text"]
-        self.assertIn("<code>bailey</code>", msg)
-        self.assertIn("It works", msg)
+        msg = [p for m, p in self.sent if "<code>bailey</code>" in p.get("text", "")][0]["text"]
+        self.assertIn("✅ works", msg)
 
     def test_no_key_or_no_question_means_claude_is_not_asked(self):
         r = self.r

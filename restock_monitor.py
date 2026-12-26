@@ -102,7 +102,7 @@ from datetime import datetime, timedelta, timezone
 SITE = (os.getenv("SHOP_URL", "").strip() or "https://knifemfg.co").rstrip("/")
 SHAPES = ["KH1", "KL2", "KL1", "KB1"]
 
-VERSION = "8.5 (19 Dec 2026)"
+VERSION = "8.6 (27 Dec 2026)"
 
 PREFER_IPV4 = os.getenv("PREFER_IPV4", "1").strip() != "0"
 _GETADDRINFO = socket.getaddrinfo
@@ -4790,21 +4790,19 @@ def answer_question(text, extra=""):
         META["shop_password"] = ""
         save_meta()
     best = worked or (result["answers"][0] if result["answers"] else "")
-    lines = ["❓ <h>Question on the shop page</h>", LINE, f"<i>{esc(result['question'])}</i>"]
     if best:
-        lines.append(f"💡 <code>{esc(best)}</code>  ← tap to copy")
-        others = [a for a in result["answers"] if a != best][:2]
-        if others and not worked:
-            lines.append("or: " + "  ".join(f"<code>{esc(a)}</code>" for a in others))
+        lines = [f"🔑 <code>{esc(best)}</code>"]                       # password first: tap to copy
+        if worked:
+            lines.append("✅ works")
+        else:
+            others = [a for a in result["answers"] if a != best][:2]
+            if others:
+                lines.append("or " + " ".join(f"<code>{esc(a)}</code>" for a in others))
+            lines.append(f"⚠️ try it yourself · {esc(result['question'])}")
     else:
-        lines.append("🤔 I don't know this one" + (f": {esc(result['note'])}" if result["note"] else "."))
-    if worked:
-        lines.append("✅ It works: I'm inside and watching stock. Open the shop and paste it.")
-    elif tries:
-        lines.append("❌ The shop didn't take it from here. Answer it yourself on the shop page"
-                     + (f" ({esc(result['note'])})" if result["note"] else "") + ".")
+        lines = [f"🤔 <i>{esc(result['question'])}</i>", "I don't know this one — answer it on the shop page."]
     send_text("\n".join(lines), {"inline_keyboard": [[{"text": btn("🛒 Open shop"), "url": SITE}]]})
-    wake_ring("Knife Mfg Co: QUESTION", (f"Answer: {best}. " if best else "") + result["question"][:120])
+    wake_ring("Knife Mfg Co: PASSWORD", (f"{best} — tap to open the shop" if best else result["question"][:120]))
 
 
 def use_page_password(text):
@@ -4832,22 +4830,12 @@ def use_page_password(text):
     wake_ring("Knife Mfg Co: PASSWORD", f"Password: {(worked or fresh[0])}. Tap to open the shop.")
     if worked:
         save_meta()
-        send_text(
-            "🔑 <h>Password found on the shop page</h>\n"
-            f"{LINE}\n"
-            f"<code>{esc(worked)}</code>  ← tap to copy\n"
-            "✅ It works: I'm inside and watching stock. Open the shop and paste it.",
-            button,
-        )
+        send_text(f"🔑 <code>{esc(worked)}</code>\n✅ works", button)
         return True
     META["shop_password"] = ""
     save_meta()
     send_text(
-        "🔑 <h>The shop page mentions a password</h>\n"
-        f"{LINE}\n"
-        + "\n".join(f"<code>{esc(w)}</code>  ← tap to copy" for w in fresh)
-        + "\nThe shop didn't accept " + ("it" if len(fresh) == 1 else "these") + " from here. "
-        "Try it yourself, or send /password with the right one.",
+        "\n".join(f"🔑 <code>{esc(w)}</code>" for w in fresh) + "\n⚠️ try it yourself",
         button,
     )
     return False
