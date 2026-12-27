@@ -102,7 +102,7 @@ from datetime import datetime, timedelta, timezone
 SITE = (os.getenv("SHOP_URL", "").strip() or "https://knifemfg.co").rstrip("/")
 SHAPES = ["KH1", "KL2", "KL1", "KB1"]
 
-VERSION = "8.9.1 (27 Dec 2026)"
+VERSION = "9.0 (27 Dec 2026)"
 
 PREFER_IPV4 = os.getenv("PREFER_IPV4", "1").strip() != "0"
 _GETADDRINFO = socket.getaddrinfo
@@ -1527,7 +1527,9 @@ def unlock_page(token, vid=""):
         f"<p>If it doesn't open on its own, password: <code>{p}</code></p>"
         "<button class='b' type='submit' form='f'>Enter shop</button>"
         f"<p style='margin-top:14px'><a style='color:#29adff' href='{esc(after)}'>Go to the deck →</a></p>"
-        "<script>setTimeout(function(){try{document.getElementById('f').submit()}catch(e){}},300)</script>"
+        "<script>function go(){try{var f=document.getElementById('f');"
+        "(f.requestSubmit?f.requestSubmit():f.submit())}catch(e){}}"
+        "go();window.addEventListener('load',go);setTimeout(go,250)</script>"
         "</body></html>"
     )
 
