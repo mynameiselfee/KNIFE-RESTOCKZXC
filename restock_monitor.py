@@ -102,7 +102,7 @@ from datetime import datetime, timedelta, timezone
 SITE = (os.getenv("SHOP_URL", "").strip() or "https://knifemfg.co").rstrip("/")
 SHAPES = ["KH1", "KL2", "KL1", "KB1"]
 
-VERSION = "8.9 (27 Dec 2026)"
+VERSION = "8.9.1 (27 Dec 2026)"
 
 PREFER_IPV4 = os.getenv("PREFER_IPV4", "1").strip() != "0"
 _GETADDRINFO = socket.getaddrinfo
@@ -1597,7 +1597,7 @@ def card_text(card, test=False):
 def card_markup(card, test=False):
     live = card_live(card)
     buttons = [{"text": btn(f"⚡ {e['shape']}" + (f" · {e['size']}" if e.get("size") else "")),
-                "url": e["cart_url"] if test else buy_link(vid, e["cart_url"])} for vid, e in live]
+                "url": buy_link(vid, e["cart_url"])} for vid, e in live]
     rows = [buttons[i:i + 2] for i in range(0, len(buttons), 2)]
     rows.append([{"text": btn("🛒 Cart page"), "url": card["cart_page_url"]}])
     return {"inline_keyboard": rows}
