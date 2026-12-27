@@ -40,6 +40,7 @@ Railway variables (only the first two are required)
     ALARM_RINGS           at most this many loud alerts per drop, one a minute (default 4, 1 = just one)
     BARK_SOUND            the alert's sound, by its name in the Bark app's sound list (default alarm)
     BARK_LOOP             1 = the sound repeats for 30 seconds (default), 0 = it plays once
+    BARK_GAP_SECONDS      shortest gap between Bark rings (default 60); each new drop wave rings
   Parcels
     PARCEL_AUTO           1 = check parcels by itself (needs keys that work from Railway). Default 0:
                           /parcels lists your numbers with tap-to-track buttons
@@ -102,7 +103,7 @@ from datetime import datetime, timedelta, timezone
 SITE = (os.getenv("SHOP_URL", "").strip() or "https://knifemfg.co").rstrip("/")
 SHAPES = ["KH1", "KL2", "KL1", "KB1"]
 
-VERSION = "9.0 (27 Dec 2026)"
+VERSION = "9.1 (27 Dec 2026)"
 
 PREFER_IPV4 = os.getenv("PREFER_IPV4", "1").strip() != "0"
 _GETADDRINFO = socket.getaddrinfo
@@ -1513,23 +1514,24 @@ def unlock_page(token, vid=""):
         "<meta name='viewport' content='width=device-width,initial-scale=1'>"
         "<meta name='referrer' content='no-referrer'><title>Opening shop…</title>"
         "<style>body{background:#111;color:#eee;font:600 18px/1.5 -apple-system,system-ui,sans-serif;"
-        "text-align:center;padding:40px 20px}a,button{font:inherit}"
-        ".b{display:inline-block;margin-top:16px;padding:14px 22px;border-radius:12px;border:0;"
-        "background:#e8482e;color:#fff;text-decoration:none}code{background:#222;padding:6px 10px;"
-        "border-radius:6px;font-size:22px}</style></head><body>"
-        "<p>Opening the shop…</p>"
+        "text-align:center;padding:32px 20px}a,button{font:inherit}"
+        ".b{display:block;width:100%;box-sizing:border-box;margin:8px 0;padding:22px;border-radius:16px;border:0;"
+        "background:#e8482e;color:#fff;font-size:24px;font-weight:800;text-decoration:none}"
+        "code{background:#222;padding:6px 10px;border-radius:6px;font-size:22px}"
+        ".s{color:#9aa;font-size:15px;margin-top:22px}</style></head><body>"
         f"<form id='f' action='{esc(SITE)}/password' method='post' accept-charset='UTF-8'>"
         "<input type='hidden' name='form_type' value='storefront_password'>"
         "<input type='hidden' name='utf8' value='✓'>"
         f"<input type='hidden' name='return_to' value='{esc(return_path)}'>"
         f"<input type='hidden' name='checkout_url' value='{esc(return_path)}'>"
         f"<input type='hidden' name='password' value='{p}'></form>"
-        f"<p>If it doesn't open on its own, password: <code>{p}</code></p>"
-        "<button class='b' type='submit' form='f'>Enter shop</button>"
-        f"<p style='margin-top:14px'><a style='color:#29adff' href='{esc(after)}'>Go to the deck →</a></p>"
+        "<p>Opening the shop…</p>"
+        "<button class='b' type='submit' form='f'>🔓 ENTER SHOP</button>"
+        f"<a class='b' style='background:#1b1b1b;color:#29adff' href='{esc(after)}'>Go to the deck →</a>"
+        f"<p class='s'>Didn't open? Tap ENTER SHOP above. Password: <code>{p}</code></p>"
         "<script>function go(){try{var f=document.getElementById('f');"
         "(f.requestSubmit?f.requestSubmit():f.submit())}catch(e){}}"
-        "go();window.addEventListener('load',go);setTimeout(go,250)</script>"
+        "go();window.addEventListener('load',go);setTimeout(go,200)</script>"
         "</body></html>"
     )
 
@@ -2924,12 +2926,13 @@ BARK_SOUND = (os.getenv("BARK_SOUND", "alarm").strip() or "alarm").removesuffix(
 BARK_LOOP = os.getenv("BARK_LOOP", "1").strip() != "0"
 BARK_EVERY = 60                    # seconds between Bark alerts (one alert loops its sound for 30 s, then a pause)
 ALARM_RINGS = 1                     # one Bark alert per drop, never a repeat
-ONE_RING_MINUTES = 90               # after any Bark ring, no other ring for this long (one ring per drop night)
+BARK_GAP_SECONDS = max(15, int(float(os.getenv("BARK_GAP_SECONDS", "60"))))   # shortest gap between Bark rings
 RING = {"t": 0.0}                   # when Bark last rang for real (tests don't count)
 
 
 def rang_recently():
-    return time.time() - RING["t"] < ONE_RING_MINUTES * 60
+    # Rings on each NEW wave: only blocks a second ring within BARK_GAP_SECONDS (stops same-wave dupes).
+    return time.time() - RING["t"] < BARK_GAP_SECONDS
 ALARM_AWAKE_MINUTES = max(1.0, float(os.getenv("ALARM_AWAKE_MINUTES", "30")))  # quiet this long after you were active
 ALARM_ASYNC = True                 # the alarm runs on its own thread so the stock checks never wait for it
 ALARM = {"acked": False, "running": False, "headline": "", "buy": "", "ids": [], "token": "", "token_t": 0.0}
@@ -3158,7 +3161,7 @@ def ring_alarm(items, test=False):
             ALARM["ids"] = list(dict.fromkeys(ALARM["ids"] + [it["id"] for it in items]))
             return
         if user_awake() or rang_recently():
-            return                   # one Bark ring per drop: it already rang
+            return                   # just rang moments ago (same wave): the next wave will ring
         RING["t"] = time.time()
     elif ALARM["running"]:
         return

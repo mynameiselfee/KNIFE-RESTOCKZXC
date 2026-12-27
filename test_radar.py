@@ -343,7 +343,7 @@ class RadarTests(unittest.TestCase):
         self.assertEqual(pushes[0][0], "Knife Mfg Co: PASSWORD")
         self.assertIn("knives13", pushes[0][1])
 
-    def test_bark_rings_only_once_per_drop_night(self):
+    def test_bark_does_not_double_ring_within_the_gap(self):
         r = self.r
         r.ALARM_ASYNC = False
         r.BARK_KEY = "k"
@@ -352,9 +352,30 @@ class RadarTests(unittest.TestCase):
         r.META["alarm"] = {"on": True, "hours": ""}
         self.assertTrue(r.wake_ring("Knife Mfg Co: SHOP OPEN", "x"))
         item = {"id": "10", "shape": "KH1", "product": "Deck", "handle": "deck", "cart_url": "u"}
-        r.ring_alarm([item])                                     # stock right after: no second ring
+        r.ring_alarm([item])                                     # same moment: within the gap, no double ring
         self.assertFalse(r.wake_ring("Knife Mfg Co: PASSWORD", "x"))
         self.assertEqual(pushes, ["Knife Mfg Co: SHOP OPEN"])
+
+    def test_bark_rings_again_on_the_next_wave(self):
+        r = self.r
+        r.ALARM_ASYNC = False
+        r.BARK_KEY = "k"
+        r.BARK_GAP_SECONDS = 60
+        pushes = []
+        r.bark_push = lambda title, body, url="": pushes.append(title) or "success"
+        r.META["alarm"] = {"on": True, "hours": ""}
+        r.AWAKE["t"] = 0
+        r.RING["t"] = 0
+        r.ALARM["running"] = False
+        item = {"id": "10", "shape": "KH1", "product": "Deck", "handle": "deck", "cart_url": "u"}
+        with r.DATA_LOCK:
+            r.CURRENT_SNAPSHOT["10"] = {"available": True, "shape": "KH1", "cart_url": "u"}
+        r.ring_alarm([item])                                     # wave 1 rings
+        self.assertEqual(len(pushes), 1)
+        r.RING["t"] -= 120                                       # ~2 min later: a new wave
+        r.ALARM.update(running=False, acked=False)
+        r.ring_alarm([item])
+        self.assertEqual(len(pushes), 2)                         # wave 2 rings too
 
     def test_every_phone_in_bark_key_rings(self):
         r = self.r
