@@ -102,7 +102,7 @@ from datetime import datetime, timedelta, timezone
 SITE = (os.getenv("SHOP_URL", "").strip() or "https://knifemfg.co").rstrip("/")
 SHAPES = ["KH1", "KL2", "KL1", "KB1"]
 
-VERSION = "8.7 (27 Dec 2026)"
+VERSION = "8.8 (27 Dec 2026)"
 
 PREFER_IPV4 = os.getenv("PREFER_IPV4", "1").strip() != "0"
 _GETADDRINFO = socket.getaddrinfo
@@ -5015,11 +5015,8 @@ def check_stock():
         if PW["using"]:
             log("Inside the shop with your password")
             send_text(
-                "🔑 <h>Inside the shop</h>\n"
-                f"{LINE}\n"
-                "Your password worked. It may still be locked for everyone else, "
-                "but I can see the products and I'm watching stock.",
-                button,
+                f"🔑 <code>{esc(shop_password())}</code>\n✅ works — paste to open the shop",
+                {"inline_keyboard": [[{"text": btn("🔓 Open shop"), "url": unlock_link()}]]},
             )
         else:
             log("The shop password is gone: the shop is OPEN")
@@ -5112,15 +5109,12 @@ def handle_password(chat_id, message_id, argument):
     META["shop_password_t"] = time.time()
     save_meta()
     PW.update(bad=None, last_try=0.0)
-    masked = argument if len(argument) <= 2 else argument[0] + "•" * (len(argument) - 2) + argument[-1]
     if SHOP_LOCKED:
-        send_text(f"🔑 Got it: <code>{esc(masked)}</code> ({len(argument)} characters). Trying it on the shop now...")
+        send_text(f"🔑 <code>{esc(argument)}</code>\n⏳ trying it…",
+                  {"inline_keyboard": [[{"text": btn("🔓 Open shop"), "url": unlock_link()}]]})
         try_unlock()    # says so itself if rejected; a success is announced by the next check
     else:
-        send_text(
-            f"🔑 Saved: <code>{esc(masked)}</code> ({len(argument)} characters). "
-            "The shop isn't locked right now, I'll use it when it is."
-        )
+        send_text(f"🔑 <code>{esc(argument)}</code>\n✅ saved — I'll use it the moment the shop locks")
 
 
 def send_test_alert():

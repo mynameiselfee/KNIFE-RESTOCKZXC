@@ -3717,10 +3717,12 @@ class RadarTests(unittest.TestCase):
         self.r.note_locked("DROP 8PM")                           # same message: stays quiet
         self.assertEqual(sum("behind a password" in p.get("text", "") for m, p in self.sent), 1)
         self.r.fetch_products = lambda: shop(True, False, False, True)
+        self.r.META["shop_password"] = "sulfite"
         self.r.PW["using"] = True
         self.r.check_stock()
         texts = " ".join(p.get("text", "") for m, p in self.sent)
-        self.assertIn("Inside the shop", texts)
+        self.assertIn("<code>sulfite</code>", texts)             # the plain password, tap to copy
+        self.assertIn("✅ works", texts)
         self.assertEqual(len(self.alerts()), 1)
 
     def test_password_is_forgotten_after_its_time_limit(self):
