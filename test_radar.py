@@ -539,6 +539,24 @@ class RadarTests(unittest.TestCase):
         finally:
             os.environ.pop("PUBLIC_URL", None)
 
+    def test_a_card_buy_button_unlocks_then_lands_on_that_sizes_cart(self):
+        import os
+        r = self.r
+        os.environ["PUBLIC_URL"] = "https://mine.example"
+        try:
+            r.META["shop_password"] = "sulfite"
+            with r.DATA_LOCK:
+                r.CURRENT_SNAPSHOT["555"] = {"available": True, "cart_url": f"{r.SITE}/cart/555:1"}
+            link = r.buy_link("555", f"{r.SITE}/cart/555:1")
+            self.assertEqual(link, f"https://mine.example/unlock/{r.go_token()}/555")
+            page = r.unlock_page(r.go_token(), "555")
+            self.assertIn("/cart/555:1", page)                 # lands on this size's cart after unlocking
+            self.assertIn("sulfite", page)
+            r.META["shop_password"] = ""
+            self.assertEqual(r.buy_link("555", f"{r.SITE}/cart/555:1"), r.go_link("555", f"{r.SITE}/cart/555:1"))
+        finally:
+            os.environ.pop("PUBLIC_URL", None)
+
     def test_gzip_responses_are_read(self):
         class Resp:
             headers = {"Content-Encoding": "gzip"}

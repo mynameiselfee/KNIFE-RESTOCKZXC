@@ -102,7 +102,7 @@ from datetime import datetime, timedelta, timezone
 SITE = (os.getenv("SHOP_URL", "").strip() or "https://knifemfg.co").rstrip("/")
 SHAPES = ["KH1", "KL2", "KL1", "KB1"]
 
-VERSION = "8.8 (27 Dec 2026)"
+VERSION = "8.9 (27 Dec 2026)"
 
 PREFER_IPV4 = os.getenv("PREFER_IPV4", "1").strip() != "0"
 _GETADDRINFO = socket.getaddrinfo
@@ -1462,6 +1462,20 @@ def go_target(token, vid):
     return target if target.startswith(SITE) else SITE
 
 
+def cart_url_for(vid):
+    """The checkout link for one size, from the live cards or the current snapshot."""
+    vid = str(vid or "")
+    target = ""
+    for card in BOARD["cards"].values():
+        entry = card["items"].get(vid)
+        if entry:
+            target = entry.get("cart_url") or ""
+    if not target:
+        with DATA_LOCK:
+            target = (CURRENT_SNAPSHOT.get(vid) or {}).get("cart_url") or ""
+    return target if target.startswith(SITE) else ""
+
+
 def unlock_link():
     """One-tap link: opens a bot page that submits the shop password for you, landing you inside the shop.
     Falls back to the plain shop link when there is no saved password or no public page."""
@@ -1471,33 +1485,49 @@ def unlock_link():
     return SITE
 
 
-def unlock_page(token):
-    """HTML that auto-submits the storefront password to the shop, so your browser gets in with one tap.
-    Only works for a link I made (the go token). Shows the password as tap-to-copy if the shop blocks it."""
+def buy_link(vid, cart_url):
+    """The card's per-size button. With a saved password: one tap unlocks your browser AND lands on
+    that size's cart. Otherwise the normal cart link."""
+    url = public_url()
+    if url and shop_password():
+        return f"{url}/unlock/{go_token()}/{vid}"
+    return go_link(vid, cart_url)
+
+
+def unlock_page(token, vid=""):
+    """HTML that submits the storefront password so your browser gets in with one tap, then lands you on
+    the deck's cart (or the shop). Only works for a link I made (the go token). Shows the password as
+    tap-to-copy if the shop blocks the auto-submit."""
     if not (token and GO["token"] and hmac.compare_digest(str(token), GO["token"])):
         return None
     pw = shop_password()
     if not pw:
         return ""                                  # caller sends you to the shop as usual
     mark_awake()
+    cart = cart_url_for(vid) if vid else ""
+    return_path = cart[len(SITE):] if cart else "/"
+    after = cart or SITE
     p = esc(pw)
     return (
         "<!doctype html><html><head><meta charset='utf-8'>"
         "<meta name='viewport' content='width=device-width,initial-scale=1'>"
         "<meta name='referrer' content='no-referrer'><title>Opening shop…</title>"
         "<style>body{background:#111;color:#eee;font:600 18px/1.5 -apple-system,system-ui,sans-serif;"
-        "text-align:center;padding:48px 20px}a,button{font:inherit}"
-        ".b{display:inline-block;margin-top:18px;padding:14px 22px;border-radius:12px;border:0;"
-        "background:#e8482e;color:#fff;text-decoration:none}code{background:#222;padding:4px 8px;border-radius:6px}"
-        "</style></head><body>"
+        "text-align:center;padding:40px 20px}a,button{font:inherit}"
+        ".b{display:inline-block;margin-top:16px;padding:14px 22px;border-radius:12px;border:0;"
+        "background:#e8482e;color:#fff;text-decoration:none}code{background:#222;padding:6px 10px;"
+        "border-radius:6px;font-size:22px}</style></head><body>"
         "<p>Opening the shop…</p>"
         f"<form id='f' action='{esc(SITE)}/password' method='post' accept-charset='UTF-8'>"
         "<input type='hidden' name='form_type' value='storefront_password'>"
         "<input type='hidden' name='utf8' value='✓'>"
+        f"<input type='hidden' name='return_to' value='{esc(return_path)}'>"
+        f"<input type='hidden' name='checkout_url' value='{esc(return_path)}'>"
         f"<input type='hidden' name='password' value='{p}'></form>"
-        f"<p>If it doesn't open on its own: <code>{p}</code></p>"
-        f"<button class='b' onclick=\"document.getElementById('f').submit()\">Enter shop</button>"
-        "<script>setTimeout(function(){try{document.getElementById('f').submit()}catch(e){}},400)</script>"
+        f"<p>If it doesn't open on its own, password: <code>{p}</code></p>"
+        "<button class='b' type='submit' form='f'>Enter shop</button>"
+        f"<p style='margin-top:14px'><a style='color:#29adff' href='{esc(after)}'>Go to the deck →</a></p>"
+        "<script>setTimeout(function(){try{document.getElementById('f').submit()}catch(e){}},300)</script>"
         "</body></html>"
     )
 
@@ -1567,7 +1597,7 @@ def card_text(card, test=False):
 def card_markup(card, test=False):
     live = card_live(card)
     buttons = [{"text": btn(f"⚡ {e['shape']}" + (f" · {e['size']}" if e.get("size") else "")),
-                "url": e["cart_url"] if test else go_link(vid, e["cart_url"])} for vid, e in live]
+                "url": e["cart_url"] if test else buy_link(vid, e["cart_url"])} for vid, e in live]
     rows = [buttons[i:i + 2] for i in range(0, len(buttons), 2)]
     rows.append([{"text": btn("🛒 Cart page"), "url": card["cart_page_url"]}])
     return {"inline_keyboard": rows}
@@ -2796,7 +2826,8 @@ class RadarHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             self.end_headers()
         elif path.startswith("/unlock/") or path == "/unlock":
-            page = unlock_page(path[len("/unlock/"):].strip("/"))
+            parts = path[len("/unlock/"):].strip("/").split("/")
+            page = unlock_page(parts[0] if parts else "", parts[1] if len(parts) > 1 else "")
             if page is None:
                 self.reply(404, '{"error": "not found"}')
             elif page == "":
